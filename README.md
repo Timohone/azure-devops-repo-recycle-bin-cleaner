@@ -1,97 +1,100 @@
 # AzureDevOps-RecycleBin-Cleaner
 
-Automate the management of your Azure DevOps repositories by efficiently emptying the Recycle Bin. This repository provides tools and scripts to help you identify and permanently delete repositories that are no longer needed, ensuring a clean and organized development environment.
+A Python script that lists and permanently deletes Git repositories in the Azure DevOps Recycle Bin.
+
+> **Warning:** Deleting a repository from the Recycle Bin can't be undone. Azure DevOps deletes repositories permanently after 30 days in the Recycle Bin. You only need this script if you can't wait.
 
 ## Table of Contents
 
-- [Introduction](#introduction)
 - [Prerequisites](#prerequisites)
 - [Setup](#setup)
 - [How to Use](#how-to-use)
-  - [Step 1: Fetch Repositories in the Recycle Bin](#step-1-fetch-repositories-in-the-recycle-bin)
-  - [Step 2: Run the Python Script](#step-2-run-the-python-script)
-- [API Endpoint](#api-endpoint)
+- [Options](#options)
+- [JSON File](#json-file)
+- [Exit Codes](#exit-codes)
+- [API Endpoints](#api-endpoints)
 - [License](#license)
-
-## Introduction
-
-This repository contains a Python script that allows you to automate the permanent deletion of repositories from the Azure DevOps Recycle Bin. By leveraging Azure DevOps API, the script fetches repository details from a JSON file and deletes them in a batch process.
 
 ## Prerequisites
 
-Before using this tool, make sure you have the following:
-
-1. **Azure DevOps Personal Access Token (PAT):** A token with sufficient permissions to access and delete repositories.
-2. **Python 3.6 or higher:** To run the provided script.
-3. **Postman (optional):** For fetching repositories in the Recycle Bin.
-4. **Permissions:** Ensure you have permissions to manage repositories in your Azure DevOps project.
+1. **Python 3.8 or higher** and the `requests` package.
+2. **Azure DevOps Personal Access Token (PAT)** with the scope **Code (Read, write, & manage)**. For a dry run, **Code (Read)** is enough.
+3. **Delete repository** permission for the repositories you want to delete.
 
 ## Setup
 
-1. Clone the repository to your local machine:
+```bash
+git clone https://github.com/Timohone/azure-devops-repo-recycle-bin-cleaner
+cd azure-devops-repo-recycle-bin-cleaner
+pip install requests
+```
 
-   ```bash
-   git clone git@github.com:username/azure-devops-repo-recycle-bin-cleaner.git
-   cd azure-devops-repo-recycle-bin-cleaner
-   ```
-
-2. Install required Python packages:
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. Save your repositories data into a JSON file (e.g., `deleted_repos.json`).
+The script reads the PAT from the environment variable `AZURE_DEVOPS_PAT`. If it isn't set, the script asks for it with a hidden prompt. You can't pass the PAT as an argument, because arguments end up in the shell history.
 
 ## How to Use
 
-### Step 1: Fetch Repositories in the Recycle Bin
+### Step 1: Dry run
 
-1. Open Postman or another API testing tool.
-2. Use the following endpoint to fetch repositories in the Recycle Bin:
+```bash
+python empty_devops_recycle_bin.py --organization my-org --project my-project
+```
 
-   ```
-   GET https://dev.azure.com/{organization}/{project}/_apis/git/recycleBin/repositories?api-version=v7.1
-   ```
+This reads the Recycle Bin of the project and prints the name, ID, deletion date and the person who deleted each repository. It deletes nothing.
 
-3. Authenticate with **Basic Auth** and use your Azure DevOps PAT as the password (leave the username empty).
-4. Save the response containing the repository details into a JSON file named `deleted_repos.json`.
+### Step 2: Choose what to delete
 
-### Step 2: Run the Python Script
+Use `--exclude` to keep repositories, or `--only` to select some. Both take names or IDs.
 
-1. Run the script:
+```bash
+python empty_devops_recycle_bin.py --organization my-org --project my-project --exclude old-repo-1
+```
 
-   ```bash
-   python empty_devops_recycle_bin.py
-   ```
+If a name or ID isn't in the list, the script stops. A typo can't delete a repository you wanted to keep. If several deleted repositories have the same name, the name matches all of them. Use the ID to pick one.
 
-2. Follow the prompts to input the required details:
-   - Azure DevOps Base URL
-   - Organization Name
-   - Project Name
-   - API Version
-   - Path to your JSON file
-   - Personal Access Token (PAT)
+### Step 3: Delete
 
-3. The script will process the repositories listed in the JSON file and attempt to delete them permanently.
+Add `--delete` to the same command. The script prints the list again and asks you to type the project name.
 
-4. Review the summary of successfully deleted and failed deletions at the end.
+```bash
+python empty_devops_recycle_bin.py --organization my-org --project my-project --exclude old-repo-1 --delete
+```
 
-## API Endpoint
+## Options
 
-The key API endpoint used in this tool is:
+| Option | Description |
+|---|---|
+| `--organization` | Organization name, required |
+| `--project` | Project name, required |
+| `--only NAME_OR_ID ...` | Select only these repositories |
+| `--exclude NAME_OR_ID ...` | Keep these repositories |
+| `--from-file PATH` | Read the repositories from a JSON file instead of the API |
+| `--delete` | Delete the selected repositories after a confirmation |
+| `--base-url` | Default `https://dev.azure.com` |
+| `--api-version` | Default `7.1` |
+| `--timeout` | Seconds per request, default 30 |
 
-- **Fetch Recycle Bin Repositories:**
+## JSON File
 
-  ```
-  GET https://dev.azure.com/{organization}/{project}/_apis/git/recycleBin/repositories?api-version=7.1
-  ```
+With `--from-file`, the script reads a saved API response or a file you wrote by hand. Each entry in `value` needs a valid `id`. `deleted_repos.json` is a sample with made-up IDs.
 
-- **Delete Repository Permanently:**
+The script doesn't check if the file is up to date. Do a dry run first.
 
-  ```
-  DELETE https://dev.azure.com/{organization}/{project}/_apis/git/recycleBin/repositories/{repositoryId}?api-version=7.1
-  ```
+## Exit Codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Dry run finished, or all selected repositories were deleted |
+| 1 | An error, a failed deletion or a wrong confirmation |
+| 2 | Wrong arguments |
+
+## API Endpoints
+
+```
+GET https://dev.azure.com/{organization}/{project}/_apis/git/recycleBin/repositories?api-version=7.1
+DELETE https://dev.azure.com/{organization}/{project}/_apis/git/recycleBin/repositories/{repositoryId}?api-version=7.1
+```
+
+Microsoft documents status 200 for a successful deletion. The script accepts 200 and 204.
 
 ## License
 
